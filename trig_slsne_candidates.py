@@ -763,7 +763,9 @@ def fetch_ztf(task):
     error = ''
     for attempt in range(ALERCE_RETRIES + 1):
         try:
-            client = Alerce()
+            # 'legacy' is what this was tested with (and what FLEET uses). Saying so
+            # also stops the FutureWarning about the default changing
+            client = Alerce(ztf_backend='legacy')
             objects = client.query_objects(ra=ra_deg, dec=dec_deg, radius=ACCEPTANCE_RADIUS, survey='ztf',
                                            format='pandas')
             if objects is None or len(objects) == 0:
