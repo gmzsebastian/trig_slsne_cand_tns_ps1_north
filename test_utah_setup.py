@@ -52,9 +52,9 @@ import trig_slsne_candidates as selector
 # ---------------------------------------------------------------------------
 
 # Name, RA, Dec of a few real transients to test the cone search on
-TEST_POSITIONS = [('2019stc', 3.6903, 22.4083),
+TEST_POSITIONS = [('2019stc', 103.5962619, 17.4920422),
                   ('2018jbr', 201.5396836, 26.4765089),
-                  ('2019neq', 268.9084, 47.2610)]
+                  ('2019neq', 268.611401588, 47.261284416)]
 
 # Galactic latitudes probed at l = PROBE_L, and declinations probed at
 # RA = PROBE_RA, with a cone of PROBE_RADIUS arcsec
@@ -99,11 +99,11 @@ def check_folder():
 def check_network():
     print('\n2. Network')
     import requests
-    for label, url in (('TNS', 'https://www.wis-tns.org'), ('ALeRCE', 'https://api.alerce.online/ztf/v1/objects/?page_size=1'),
-                       ('GitHub', selector.CLASSIFICATION_URL)):
+    # ALeRCE is checked just below, by asking for a real light curve
+    for label, url in (('TNS', 'https://www.wis-tns.org'), ('GitHub', selector.CLASSIFICATION_URL)):
         try:
             response = requests.get(url, timeout=60, stream=True, headers={'User-Agent': 'Mozilla/5.0'})
-            # Any answer from TNS or ALeRCE means they can be reached, the GitHub file has to be there
+            # Any answer from TNS means it can be reached, the GitHub file has to be there
             reached = response.status_code == 200 if label == 'GitHub' else response.status_code < 500
             report(reached, f'{label} answered with status {response.status_code}')
         except Exception as problem:
@@ -119,8 +119,9 @@ def check_network():
         report(np.isfinite(ebv[0]), f'SFD dust maps in {selector.DUSTMAP_DIR}, E(B-V) = {ebv[0]:.4f} at {TEST_POSITIONS[0][0]}')
     except Exception as problem:
         report(False, f'SFD dust maps: {problem}')
-    reference = pathlib.Path(selector.HERE) / selector.CLASSIFICATION_FILE
-    report(reference.exists(), f'{selector.CLASSIFICATION_FILE} next to the Selector (downloaded on the first run if not)')
+    if selector.INCLUDE_GALAXIES:
+        reference = pathlib.Path(selector.HERE) / selector.CLASSIFICATION_FILE
+        report(reference.exists(), f'{selector.CLASSIFICATION_FILE} next to the Selector (downloaded on the first run if not)')
 
 
 def table_columns(cursor, table):

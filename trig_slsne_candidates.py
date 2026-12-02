@@ -257,6 +257,10 @@ CLASSIFICATION_URL = 'https://raw.githubusercontent.com/gmzsebastian/FLEET/maste
 
 # Where the SFD dust maps are kept, downloaded on the first run (~130 MB)
 DUSTMAP_DIR = '~/dustmaps'
+# Where the two SFD map files are downloaded from, once. The dustmaps
+# package's own download (Harvard Dataverse) is refused from Utah, so they
+# come from a copy of the original files on GitHub
+SFD_URL = 'https://github.com/kbarbary/sfddata/raw/master/'
 
 # ---------------------------------------------------------------------------
 # Constants, from FLEET
@@ -832,14 +836,24 @@ def fetch_all_ztf(transients):
 # ---------------------------------------------------------------------------
 
 def sfd_ebv(ra_deg, dec_deg):
-    """SFD E(B-V) at each position, from the dustmaps package like FLEET."""
+    """SFD E(B-V) at each position, from the dustmaps package like FLEET.
+    The two map files are downloaded once, to DUSTMAP_DIR."""
     from dustmaps.config import config
-    directory = str(pathlib.Path(DUSTMAP_DIR).expanduser())
-    config['data_dir'] = directory
+    directory = pathlib.Path(DUSTMAP_DIR).expanduser()
+    config['data_dir'] = str(directory)
+    for pole in ('ngp', 'sgp'):
+        target = directory / 'sfd' / f'SFD_dust_4096_{pole}.fits'
+        # Each file is 67 MB, anything much smaller is a broken download
+        if not target.exists() or target.stat().st_size < 1e6:
+            import requests
+            print(f'Downloading {target.name} to {target.parent} ...')
+            target.parent.mkdir(parents=True, exist_ok=True)
+            response = requests.get(SFD_URL + target.name, timeout=600)
+            response.raise_for_status()
+            partial = target.with_name(target.name + '.part')
+            partial.write_bytes(response.content)
+            partial.replace(target)
     import dustmaps.sfd
-    if not os.path.exists(os.path.join(directory, 'sfd', 'SFD_dust_4096_ngp.fits')):
-        print(f'Downloading the SFD dust maps to {directory} ...')
-        dustmaps.sfd.fetch()
     from astropy.coordinates import SkyCoord
     return np.asarray(dustmaps.sfd.SFDQuery()(SkyCoord(np.asarray(ra_deg), np.asarray(dec_deg), unit='deg')),
                       dtype=float)
