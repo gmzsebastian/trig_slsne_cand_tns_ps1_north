@@ -1,0 +1,17 @@
+# Never commit credentials
+.pgpass
+*pgpass*
+tns_key.txt
+*_key.txt
+*.ini
+*.env
+.env
+*credentials*
+*secret*
+
+# Run leftovers
+__pycache__/
+*.log
+slurm_*.out
+classification_catalog.dat
+validate_*
