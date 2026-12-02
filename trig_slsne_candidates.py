@@ -185,10 +185,10 @@ TNS_SEARCH_URL = 'https://www.wis-tns.org/search'
 TNS_PAGE_SIZE = 500
 TNS_WAIT = 6.0
 TNS_MAX_PAGES = 200
-# TNS asks scripts to say who they are: the ID number and name of a TNS bot.
-# These are not secret (they are not the API key, which is not used here)
-TNS_BOT_ID = '46669'
-TNS_BOT_NAME = 'BTDG_Bot'
+# TNS asks scripts to say who they are. As in Ben Rose's Selector, these are
+# placeholders: the public search then needs no API key (a real bot ID gives a 401)
+TNS_BOT_ID = 'your_bot_id'
+TNS_BOT_NAME = 'your_bot_name'
 # Cone search radius for the ZTF object, arcsec
 ACCEPTANCE_RADIUS = 3.0
 DOWNLOAD_FORCED = True
