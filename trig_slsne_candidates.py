@@ -93,7 +93,7 @@ INCLUDE_GALAXIES = True
 SELECTOR = 'trig_slsne_candidates'
 CHPC_USERNAME = 'u6079963'
 REPO_URL = 'https://github.com/gmzsebastian/trig_slsne_candidates'
-CODE_TAG = '0.1.0'
+CODE_TAG = '0.2.0'
 MODE = 'singular'
 
 # ${DUE_ROOT} is written as is in the meta file. To make folders it is
