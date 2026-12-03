@@ -958,7 +958,7 @@ def evaluate(transients, ztf, catalogs, ebv, mjd_now):
                         'last_mjd': transient['discovery_mjd'], 'source': 'tns'})
             row['tns_mag'], row['tns_filter'] = transient['discovery_mag'], transient['filter']
 
-        if INCLUDE_GALAXIES:
+        if INCLUDE_GALAXIES and name in catalogs:
             row.update(host_association(catalogs[name], transient['ra'], transient['dec'], ebv[index]))
         rows.append(row)
     table = pd.DataFrame(rows)
@@ -1124,7 +1124,11 @@ def main():
     catalogs = {}
     if INCLUDE_GALAXIES:
         try:
-            catalogs = query_catalogs(transients)
+            # Only transients that can be selected: a ZTF light curve, or the
+            # TNS discovery magnitude if USE_TNS_FALLBACK is True
+            usable = [ztf[name][1] == 'ok' or (USE_TNS_FALLBACK and ztf[name][1] != 'error')
+                      for name in transients['name']]
+            catalogs = query_catalogs(transients[usable])
         except Exception:
             traceback.print_exc()
             sys.exit('The database query failed. Nothing written, the previous list stays active.')
