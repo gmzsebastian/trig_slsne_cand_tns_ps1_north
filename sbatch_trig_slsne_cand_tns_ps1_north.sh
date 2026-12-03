@@ -23,9 +23,24 @@ RESUBMIT_AT="11:00"
 
 cd "${SLURM_SUBMIT_DIR:-$(dirname "$0")}"
 
+# Where to find sbatch. A batch job does not get the Slurm commands on its PATH,
+# so try the PATH first and then CHPC's install folders (granite, then notchpeak)
+SBATCH_CANDIDATES="/uufs/granite/sys/installdir/slurm/std/bin/sbatch /uufs/notchpeak.peaks/sys/installdir/slurm/std/bin/sbatch"
+
 # Queue tomorrow's run first, so that a failure today does not break the chain
 if [ -n "${RESUBMIT_AT}" ]; then
-    sbatch --begin="${RESUBMIT_AT}" sbatch_trig_slsne_cand_tns_ps1_north.sh
+    SBATCH_BIN=$(command -v sbatch)
+    for candidate in ${SBATCH_CANDIDATES}; do
+        if [ -z "${SBATCH_BIN}" ] && [ -x "${candidate}" ]; then
+            SBATCH_BIN="${candidate}"
+        fi
+    done
+    if [ -n "${SBATCH_BIN}" ]; then
+        echo "Queueing the next run at ${RESUBMIT_AT} with ${SBATCH_BIN}"
+        "${SBATCH_BIN}" -M granite --begin="${RESUBMIT_AT}" sbatch_trig_slsne_cand_tns_ps1_north.sh
+    else
+        echo "ERROR: sbatch not found, the next run was NOT queued"
+    fi
 fi
 
 module load uv/sdss
