@@ -209,29 +209,31 @@ DB_BATCH = 200
 # Arcsec
 SEARCH_RADIUS = 60.0
 
-# Name used by FLEET : column in the table. test_utah_setup.py prints the
-# real column names, fix these if they differ
-PS1_TABLE = 'trigger.ps1_stack_object'
-PS1_RA = 'rastack'
-PS1_DEC = 'decstack'
+# Schema of the TRIGGER catalogs in sdss6db (renamed from 'trigger', Dec 2026)
+DB_SCHEMA = 'triggerdb'
+# Name used by FLEET : column in the table. The table columns are mixed-case
+# and are quoted in the queries, so they must match the database exactly
+PS1_TABLE = f'{DB_SCHEMA}.ps1_stack_object'
+PS1_RA = 'raStack'
+PS1_DEC = 'decStack'
 PS1_COLUMNS = {
-    'objID_3pi': 'objid', 'raStack_3pi': 'rastack', 'decStack_3pi': 'decstack',
-    'gKronMag_3pi': 'gkronmag', 'rKronMag_3pi': 'rkronmag', 'iKronMag_3pi': 'ikronmag',
-    'gPSFMag_3pi': 'gpsfmag', 'rPSFMag_3pi': 'rpsfmag', 'iPSFMag_3pi': 'ipsfmag',
-    'rKronRad_3pi': 'rkronrad', 'iKronRad_3pi': 'ikronrad',
+    'objID_3pi': 'objID', 'raStack_3pi': 'raStack', 'decStack_3pi': 'decStack',
+    'gKronMag_3pi': 'gKronMag', 'rKronMag_3pi': 'rKronMag', 'iKronMag_3pi': 'iKronMag',
+    'gPSFMag_3pi': 'gPSFMag', 'rPSFMag_3pi': 'rPSFMag', 'iPSFMag_3pi': 'iPSFMag',
+    'rKronRad_3pi': 'rKronRad', 'iKronRad_3pi': 'iKronRad',
 }
-SDSS_TABLE = 'trigger.sdss_dr13_photoobj'
+SDSS_TABLE = f'{DB_SCHEMA}.sdss_dr13_photoobj'
 SDSS_RA = 'ra'
 SDSS_DEC = 'dec'
 SDSS_COLUMNS = {
-    'objID_sdss': 'objid', 'ra_sdss': 'ra', 'dec_sdss': 'dec',
-    'modelMag_g_sdss': 'modelmag_g', 'modelMag_r_sdss': 'modelmag_r', 'modelMag_i_sdss': 'modelmag_i',
-    'psfMag_g_sdss': 'psfmag_g', 'psfMag_r_sdss': 'psfmag_r', 'psfMag_i_sdss': 'psfmag_i',
-    'petroR50_r_sdss': 'petror50_r', 'petroR50_i_sdss': 'petror50_i',
+    'objID_sdss': 'objID', 'ra_sdss': 'ra', 'dec_sdss': 'dec',
+    'modelMag_g_sdss': 'modelMag_g', 'modelMag_r_sdss': 'modelMag_r', 'modelMag_i_sdss': 'modelMag_i',
+    'psfMag_g_sdss': 'psfMag_g', 'psfMag_r_sdss': 'psfMag_r', 'psfMag_i_sdss': 'psfMag_i',
+    'petroR50_r_sdss': 'petroR50_r', 'petroR50_i_sdss': 'petroR50_i',
     'type_sdss': 'type', 'clean_sdss': 'clean',
 }
 # Only read if USE_STAR_FILTER is True
-PSC_TABLE = 'trigger.ps1_psc'
+PSC_TABLE = f'{DB_SCHEMA}.ps1_psc'
 PSC_OBJID = 'objid'
 PSC_SCORE = 'ps_score'
 
@@ -864,14 +866,14 @@ def sfd_ebv(ra_deg, dec_deg):
 def cone_query(connection, table, ra_column, dec_column, columns, names, ra_deg, dec_deg):
     """Every row of a table within SEARCH_RADIUS of each position. Returns a
     table with a 'name' column and the columns renamed to FLEET's names."""
-    select = ', '.join(f'c.{column} AS "{fleet_name}"' for fleet_name, column in columns.items())
+    select = ', '.join(f'c."{column}" AS "{fleet_name}"' for fleet_name, column in columns.items())
     parts = []
     for start in range(0, len(names), DB_BATCH):
         batch = slice(start, start + DB_BATCH)
         rows = list(zip(names[batch], ra_deg[batch], dec_deg[batch]))
         values = ', '.join(['(%s::text, %s::float8, %s::float8)'] * len(rows))
         query = (f'SELECT t.name AS name, {select} FROM (VALUES {values}) AS t(name, ra, dec) '
-                 f'JOIN {table} c ON q3c_join(t.ra, t.dec, c.{ra_column}, c.{dec_column}, {SEARCH_RADIUS / 3600.0})')
+                 f'JOIN {table} c ON q3c_join(t.ra, t.dec, c."{ra_column}", c."{dec_column}", {SEARCH_RADIUS / 3600.0})')
         parameters = [value for row in rows for value in (str(row[0]), float(row[1]), float(row[2]))]
         with connection.cursor() as cursor:
             cursor.execute(query, parameters)

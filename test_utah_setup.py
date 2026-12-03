@@ -188,7 +188,7 @@ def check_database():
             for name, ra_deg, dec_deg in TEST_POSITIONS:
                 started = time.time()
                 try:
-                    cursor.execute(f'SELECT count(*) FROM {table} WHERE q3c_radial_query({ra_column}, {dec_column}, '
+                    cursor.execute(f'SELECT count(*) FROM {table} WHERE q3c_radial_query("{ra_column}", "{dec_column}", '
                                    f'%s, %s, %s)', [ra_deg, dec_deg, selector.SEARCH_RADIUS / 3600.0])
                     count = cursor.fetchone()[0]
                     seconds = time.time() - started
@@ -201,13 +201,13 @@ def check_database():
         print(f'  Galactic latitude, at l = {PROBE_L:g} (sources within {PROBE_RADIUS:g}")')
         for b_deg in PROBE_B:
             ra_deg, dec_deg = galactic_to_equatorial(PROBE_L, b_deg)
-            cursor.execute(f'SELECT count(*) FROM {selector.PS1_TABLE} WHERE q3c_radial_query({selector.PS1_RA}, '
-                           f'{selector.PS1_DEC}, %s, %s, %s)', [ra_deg, dec_deg, PROBE_RADIUS / 3600.0])
+            cursor.execute(f'SELECT count(*) FROM {selector.PS1_TABLE} WHERE q3c_radial_query("{selector.PS1_RA}", '
+                           f'"{selector.PS1_DEC}", %s, %s, %s)', [ra_deg, dec_deg, PROBE_RADIUS / 3600.0])
             print(f'    b = {b_deg:+4d}: {cursor.fetchone()[0]:6d}')
         print(f'  Declination, at RA = {PROBE_RA:g}')
         for dec_deg in PROBE_DEC:
-            cursor.execute(f'SELECT count(*) FROM {selector.PS1_TABLE} WHERE q3c_radial_query({selector.PS1_RA}, '
-                           f'{selector.PS1_DEC}, %s, %s, %s)', [PROBE_RA, dec_deg, PROBE_RADIUS / 3600.0])
+            cursor.execute(f'SELECT count(*) FROM {selector.PS1_TABLE} WHERE q3c_radial_query("{selector.PS1_RA}", '
+                           f'"{selector.PS1_DEC}", %s, %s, %s)', [PROBE_RA, dec_deg, PROBE_RADIUS / 3600.0])
             print(f'    Dec = {dec_deg:+4d}: {cursor.fetchone()[0]:6d}')
         print('  If the counts drop to zero below some |b|, set GAL_B_MIN in the Selector to that value.')
 
