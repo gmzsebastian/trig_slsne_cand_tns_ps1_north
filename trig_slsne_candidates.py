@@ -87,7 +87,7 @@ import pandas as pd
 # the database is never queried, there is no Pcc or Dm, every transient with
 # photometry that was detected recently is selected, and merit comes from
 # the rise time alone. Set to True once the database access works
-INCLUDE_GALAXIES = False
+INCLUDE_GALAXIES = True
 
 # --- Who and where ---------------------------------------------------------
 SELECTOR = 'trig_slsne_candidates'
