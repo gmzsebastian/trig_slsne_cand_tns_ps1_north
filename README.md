@@ -1,4 +1,4 @@
-# trig_slsne_candidates
+# trig_slsne_cand_tns_ps1_north
 
 The superluminous supernova Selector for AS5 / DUE TRIGGER (owner: Sebastian Gomez, UT Austin).
 
@@ -17,25 +17,25 @@ The host galaxies come from the SDSS database (`sdss6db`). While `INCLUDE_GALAXI
 
 | File | What it is |
 |---|---|
-| `trig_slsne_candidates.py` | The Selector. All settings are variables at the top. |
+| `trig_slsne_cand_tns_ps1_north.py` | The Selector. All settings are variables at the top. |
 | `test_utah_setup.py` | Checks the folder, network, credentials and database on Utah. Writes no targets. |
-| `sbatch_trig_slsne.sh` | Runs the Selector as a batch job and queues the next day's run. |
+| `sbatch_trig_slsne_cand_tns_ps1_north.sh` | Runs the Selector as a batch job and queues the next day's run. |
 | `classification_catalog.dat` | FLEET's star/galaxy reference. Downloaded from the FLEET repository if missing. |
 
 ## Setting up on Utah
 
-1. `cd /uufs/chpc.utah.edu/common/home/sdss10/sdss6work/due/selectors/u6079963`, then `git clone https://github.com/gmzsebastian/trig_slsne_candidates.git slsn-selector` and `cd slsn-selector`.
+1. `cd /uufs/chpc.utah.edu/common/home/sdss10/sdss6work/due/selectors/u6079963`, then `git clone https://github.com/gmzsebastian/trig_slsne_cand_tns_ps1_north.git slsn-selector` and `cd slsn-selector`.
 2. `module load uv/sdss`, then `./test_utah_setup.py`.
 3. First run by hand with `MAX_OBJECTS = 200` in the Selector, then set it back to 0.
-4. `sbatch sbatch_trig_slsne.sh`.
+4. `sbatch sbatch_trig_slsne_cand_tns_ps1_north.sh`.
 
 ## Outputs
 
-In `${DUE_ROOT}/selectors/u6079963/trig_slsne_candidates/<MJD>/`:
+In `${DUE_ROOT}/selectors/u6079963/trig_slsne_cand_tns_ps1_north/<MJD>/`:
 
-- `trig_slsne_candidates_<MJD>_targets.csv`: the target list in the TRIGGER output format.
-- `trig_slsne_candidates_<MJD>_meta.yaml`: the run metadata, `mode: singular`.
-- `trig_slsne_candidates_<MJD>_details.csv`: every transient examined, with its Pcc, host and peak magnitudes, Δm, rise time, and the reason it was or was not selected.
-- `trig_slsne_candidates_<MJD>.log`
+- `trig_slsne_cand_tns_ps1_north_<MJD>_targets.csv`: the target list in the TRIGGER output format.
+- `trig_slsne_cand_tns_ps1_north_<MJD>_meta.yaml`: the run metadata, `mode: singular`.
+- `trig_slsne_cand_tns_ps1_north_<MJD>_details.csv`: every transient examined, with its Pcc, host and peak magnitudes, Δm, rise time, and the reason it was or was not selected.
+- `trig_slsne_cand_tns_ps1_north_<MJD>.log`
 
 If more than 5% of the ALeRCE queries fail, or the database query fails, nothing is written, so the collector keeps the previous list instead of a truncated one.

@@ -13,16 +13,16 @@
 # ]
 # ///
 """
-trig_slsne_candidates: the SLSN Selector for AS5 / DUE TRIGGER.
+trig_slsne_cand_tns_ps1_north: the SLSN Selector for AS5 / DUE TRIGGER.
 
 Each run writes the complete list of SLSN candidates worth a fiber right now
 (a "singular" Selector), in the format of the "TRIGGER Selectors output
 format" wiki page:
 
-    <OUTPUT_BASE>/<MJD>/trig_slsne_candidates_<MJD>_targets.csv
-    <OUTPUT_BASE>/<MJD>/trig_slsne_candidates_<MJD>_meta.yaml
-    <OUTPUT_BASE>/<MJD>/trig_slsne_candidates_<MJD>_details.csv   every object looked at, and why it was or was not selected
-    <OUTPUT_BASE>/<MJD>/trig_slsne_candidates_<MJD>.log
+    <OUTPUT_BASE>/<MJD>/trig_slsne_cand_tns_ps1_north_<MJD>_targets.csv
+    <OUTPUT_BASE>/<MJD>/trig_slsne_cand_tns_ps1_north_<MJD>_meta.yaml
+    <OUTPUT_BASE>/<MJD>/trig_slsne_cand_tns_ps1_north_<MJD>_details.csv   every object looked at, and why it was or was not selected
+    <OUTPUT_BASE>/<MJD>/trig_slsne_cand_tns_ps1_north_<MJD>.log
 
 What a run does:
 
@@ -54,8 +54,8 @@ against the FLEET results the cuts were chosen on with validate_selector.py.
 
 Nothing is passed on the command line. Edit the settings below and run:
 
-    ./trig_slsne_candidates.py          (on Utah, after module load uv/sdss)
-    python trig_slsne_candidates.py     (anywhere the packages above are installed)
+    ./trig_slsne_cand_tns_ps1_north.py          (on Utah, after module load uv/sdss)
+    python trig_slsne_cand_tns_ps1_north.py     (anywhere the packages above are installed)
 
 Credentials are never written in this file:
     TNS      none needed, the public search has no key
@@ -90,10 +90,10 @@ import pandas as pd
 INCLUDE_GALAXIES = True
 
 # --- Who and where ---------------------------------------------------------
-SELECTOR = 'trig_slsne_candidates'
+SELECTOR = 'trig_slsne_cand_tns_ps1_north'
 CHPC_USERNAME = 'u6079963'
-REPO_URL = 'https://github.com/gmzsebastian/trig_slsne_candidates'
-CODE_TAG = '0.2.0'
+REPO_URL = 'https://github.com/gmzsebastian/trig_slsne_cand_tns_ps1_north'
+CODE_TAG = '0.3.0'
 MODE = 'singular'
 
 # ${DUE_ROOT} is written as is in the meta file. To make folders it is

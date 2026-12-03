@@ -13,7 +13,7 @@
 # ]
 # ///
 """
-Check that everything trig_slsne_candidates.py needs works on Utah, without
+Check that everything trig_slsne_cand_tns_ps1_north.py needs works on Utah, without
 writing any target list. Run it once from a notchpeak shell before the first
 Selector run, and again whenever something changes:
 
@@ -33,7 +33,7 @@ It checks, and prints OK or PROBLEM for each:
     7. The whole host query for TEST_POSITIONS, timed
 
 Nothing is passed on the command line, the settings are below. The table and
-column names are read from trig_slsne_candidates.py, which must be in the
+column names are read from trig_slsne_cand_tns_ps1_north.py, which must be in the
 same folder.
 """
 
@@ -45,7 +45,7 @@ import time
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import trig_slsne_candidates as selector
+import trig_slsne_cand_tns_ps1_north as selector
 
 # ---------------------------------------------------------------------------
 # Settings
