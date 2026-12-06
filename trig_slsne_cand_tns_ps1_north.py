@@ -48,6 +48,13 @@ What a run does:
        RISE_THRESHOLD days, MERIT_NOMINAL otherwise, MERIT_FALLBACK for
        transients without a ZTF light curve (see USE_TNS_FALLBACK)
 
+TNS and ALeRCE both refuse a client that asks too much too fast, so the TNS
+list and the ALeRCE answers are kept in CACHE_DIR between runs. A normal run
+asks TNS only for the last few days and asks ALeRCE only about the transients
+whose answer can have changed (see TNS_RECENT_DAYS and OK_ACTIVE_DAYS). The
+first run, with no cache, asks about everything and may take a few runs to
+get through it all (see ALERCE_TIME_BUDGET).
+
 The host association is a port of fleet/catalog.py (catalog_operations and
 get_best_host) limited to the columns that exist in sdss6db. It was checked
 against the FLEET results the cuts were chosen on with validate_selector.py.
@@ -69,6 +76,7 @@ import io
 import math
 import os
 import pathlib
+import pickle
 import sys
 import time
 import traceback
@@ -93,13 +101,18 @@ INCLUDE_GALAXIES = True
 SELECTOR = 'trig_slsne_cand_tns_ps1_north'
 CHPC_USERNAME = 'u6079963'
 REPO_URL = 'https://github.com/gmzsebastian/trig_slsne_cand_tns_ps1_north'
-CODE_TAG = '0.3.0'
+CODE_TAG = '0.4.0'
 MODE = 'singular'
 
 # ${DUE_ROOT} is written as is in the meta file. To make folders it is
 # replaced by the DUE_ROOT environment variable if set, else by this
 DUE_ROOT = '/uufs/chpc.utah.edu/common/home/sdss10/sdss6work/due'
 OUTPUT_BASE = '${DUE_ROOT}/selectors/' + CHPC_USERNAME + '/' + SELECTOR
+
+# Where the TNS list and the ALeRCE answers are kept between runs, so that
+# a run only asks for what can have changed. A relative path is taken from
+# the folder of this script. Delete the folder to start again from nothing
+CACHE_DIR = 'cache'
 
 # Decimals of the MJD used to name the run folder. 0 gives one folder per
 # day, and a second run on the same day replaces the first
@@ -183,8 +196,21 @@ IR_BRIGHTNESS = 'F'
 # with TNS_WAIT seconds between pages because TNS limits how fast it is asked
 TNS_SEARCH_URL = 'https://www.wis-tns.org/search'
 TNS_PAGE_SIZE = 500
-TNS_WAIT = 6.0
+TNS_WAIT = 10.0
 TNS_MAX_PAGES = 200
+# If TNS refuses a page (status 403 or 429 when it is asked too fast, or a
+# server error), wait TNS_RETRY_WAIT seconds times the attempt number and
+# ask for the same page again, up to TNS_RETRIES times
+TNS_RETRIES = 4
+TNS_RETRY_WAIT = 60.0
+# The TNS list is kept in CACHE_DIR. Most runs only ask TNS for the objects
+# discovered in the last TNS_RECENT_DAYS (one page) and merge them in. The
+# whole DISCOVERY_WINDOW_DAYS is downloaded again once the last full download
+# is TNS_FULL_REFRESH_DAYS old, which is also when classifications of older
+# objects are picked up. If a full download fails, the cached list plus the
+# last TNS_RECENT_DAYS is used, and the full download is tried again next run
+TNS_RECENT_DAYS = 5
+TNS_FULL_REFRESH_DAYS = 7
 # TNS asks scripts to say who they are. As in Ben Rose's Selector, these are
 # placeholders: the public search then needs no API key (a real bot ID gives a 401)
 TNS_BOT_ID = 'your_bot_id'
@@ -194,10 +220,33 @@ ACCEPTANCE_RADIUS = 3.0
 DOWNLOAD_FORCED = True
 # Forced photometry with a larger error than this is dropped, as in FLEET
 FORCED_MAX_MAGERR = 1.0
-ALERCE_THREADS = 8
+# Parallel ALeRCE queries. With 8, ALeRCE slowed down after the first 500
+# objects (each query ~4 times slower) and 27% of the queries failed
+ALERCE_THREADS = 3
 ALERCE_RETRIES = 2
-# If more than this fraction of the ALeRCE or database queries fail nothing
-# is written, so the previous list stays active instead of a truncated one
+# Retry n of a failed query waits n times this many seconds
+ALERCE_RETRY_WAIT = 10.0
+# The ALeRCE answers are kept in CACHE_DIR, and a run only asks again about
+# the transients whose answer can have changed:
+#     new, or the last query failed                         every run
+#     ZTF light curve with a detection in the last OK_ACTIVE_DAYS   every run
+#     ZTF light curve with older detections only            every OK_REFRESH_DAYS
+#     no ZTF object, discovered in the last NO_ZTF_RECHECK_DAYS
+#                                                           every NO_ZTF_REFRESH_DAYS
+#     no ZTF object, discovered earlier                     never again
+OK_ACTIVE_DAYS = 30.0
+OK_REFRESH_DAYS = 7.0
+NO_ZTF_RECHECK_DAYS = 30.0
+NO_ZTF_REFRESH_DAYS = 3.0
+# Minutes of ALeRCE queries per run, so the job stays inside its Slurm time
+# limit. The queries are made in the order above (new ones first, newest
+# discovery first). Transients not reached keep their cached answer; those
+# never asked about wait for the next run (only while the cache first fills)
+ALERCE_TIME_BUDGET = 30.0
+# If more than this fraction of the transients have no ALeRCE answer (failed,
+# with nothing cached to fall back on), or the database queries fail, nothing
+# is written, so the previous list stays active instead of a truncated one.
+# Transients still waiting for their first query are not counted
 MAX_FAILED_FRACTION = 0.05
 
 # --- sdss6db ---------------------------------------------------------------
@@ -282,6 +331,7 @@ EXTINCTION = {'ps1_g': 3.70750, 'ps1_r': 2.71331, 'ps1_i': 2.02239,
               'ztf_g': 3.75125, 'ztf_r': 2.59937}
 
 HERE = pathlib.Path(__file__).resolve().parent
+CACHE = HERE / pathlib.Path(CACHE_DIR).expanduser()
 UTAH = ZoneInfo('America/Denver')
 
 _reference = None
@@ -677,23 +727,38 @@ def sexagesimal_to_degrees(text, hours=False):
     return sign * (first + second / 60.0 + third / 3600.0) * (15.0 if hours else 1.0)
 
 
-def download_tns():
-    """Every TNS object discovered in the last DISCOVERY_WINDOW_DAYS, from the
-    public TNS search, which needs no API key. This is the query Ben Rose's
-    Selector (trig_sn_young) makes, without its limit to three reporting
-    groups."""
+class TNSRefused(Exception):
+    """TNS did not answer, after every retry."""
+
+
+def download_tns(window_days):
+    """Every TNS object discovered in the last window_days, from the public
+    TNS search, which needs no API key. This is the query Ben Rose's Selector
+    (trig_sn_young) makes, without its limit to three reporting groups.
+    Raises TNSRefused if a page is refused TNS_RETRIES + 1 times."""
     import requests
     needed = ('Name', 'RA', 'DEC', 'Obj. Type', 'Discovery Date (UT)', 'Discovery Filter', 'Discovery Mag/Flux')
     headers = {'User-Agent': f'tns_marker{{"tns_id":{TNS_BOT_ID},"type":"bot","name":"{TNS_BOT_NAME}"}}'}
-    print(f'Asking TNS for the objects discovered in the last {DISCOVERY_WINDOW_DAYS} days ...')
+    print(f'Asking TNS for the objects discovered in the last {window_days:g} days ...')
     pages = []
     for page in range(TNS_MAX_PAGES):
-        url = (f'{TNS_SEARCH_URL}?discovered_period_value={int(DISCOVERY_WINDOW_DAYS)}&discovered_period_units=days'
+        url = (f'{TNS_SEARCH_URL}?discovered_period_value={int(math.ceil(window_days))}&discovered_period_units=days'
                f'&format=csv&num_page={TNS_PAGE_SIZE}&page={page}')
-        response = requests.get(url, headers=headers, timeout=300)
-        if response.status_code != 200:
-            sys.exit(f'TNS answered page {page} with status {response.status_code}. '
-                     'Nothing written, the previous list stays active.')
+        problem = ''
+        for attempt in range(TNS_RETRIES + 1):
+            try:
+                response = requests.get(url, headers=headers, timeout=300)
+                if response.status_code == 200:
+                    break
+                problem = f'status {response.status_code}'
+            except requests.RequestException as error:
+                problem = f'{type(error).__name__}: {error}'
+            if attempt < TNS_RETRIES:
+                wait = TNS_RETRY_WAIT * (attempt + 1)
+                print(f'  page {page}: {problem}, asking again in {wait:.0f} s')
+                time.sleep(wait)
+        else:
+            raise TNSRefused(f'TNS answered page {page} with {problem}, {TNS_RETRIES + 1} times')
         # After the last page TNS sends nothing, or only the column names
         if not response.text.strip():
             break
@@ -706,9 +771,11 @@ def download_tns():
                      'Nothing written, the previous list stays active.')
         pages.append(rows)
         print(f'  page {page}: {len(rows)} objects')
+        if len(rows) < TNS_PAGE_SIZE:
+            break
         time.sleep(TNS_WAIT)
     if not pages:
-        sys.exit('TNS returned no objects. Nothing written, the previous list stays active.')
+        raise TNSRefused('TNS returned no objects')
     found = pd.concat(pages, ignore_index=True)
 
     # Names come as "AT 2026abc" or "SN 2026abc", coordinates as
@@ -723,6 +790,58 @@ def download_tns():
         'reporting_group': found['Reporting Group/s'] if 'Reporting Group/s' in found else '',
         'internal_names': found['Disc. Internal Name'] if 'Disc. Internal Name' in found else ''})
     print(f'  {len(table)} objects')
+    return table
+
+
+def save_tns_cache(table, mjd_now):
+    """Keep the TNS list for the next run, without objects that have left
+    the discovery window."""
+    date = pd.to_datetime(table['discoverydate'], errors='coerce')
+    mjd = (date - pd.Timestamp('1858-11-17')) / pd.Timedelta(days=1)
+    keep = ~(mjd < mjd_now - DISCOVERY_WINDOW_DAYS - 1).to_numpy()
+    temporary = CACHE / 'tns_list.csv.tmp'
+    table[keep].to_csv(temporary, index=False)
+    temporary.replace(CACHE / 'tns_list.csv')
+
+
+def tns_list(mjd_now):
+    """The TNS list for this run: the cached list plus the last
+    TNS_RECENT_DAYS, or a full download when one is due (see
+    TNS_FULL_REFRESH_DAYS)."""
+    CACHE.mkdir(parents=True, exist_ok=True)
+    stamp_file = CACHE / 'tns_full_download_mjd.txt'
+    cached, full_mjd = None, -np.inf
+    if (CACHE / 'tns_list.csv').exists() and stamp_file.exists():
+        try:
+            cached = pd.read_csv(CACHE / 'tns_list.csv', dtype=str, keep_default_na=False)
+            full_mjd = float(stamp_file.read_text().strip())
+        except Exception as problem:
+            print(f'The cached TNS list could not be read ({problem}), so all of it is downloaded again')
+            cached, full_mjd = None, -np.inf
+
+    if cached is None or mjd_now - full_mjd >= TNS_FULL_REFRESH_DAYS:
+        try:
+            table = download_tns(DISCOVERY_WINDOW_DAYS)
+            save_tns_cache(table, mjd_now)
+            stamp_file.write_text(f'{mjd_now:.5f}\n')
+            return table
+        except TNSRefused as problem:
+            if cached is None:
+                sys.exit(f'{problem}. There is no cached TNS list yet. Nothing written, the previous list stays active.')
+            print(f'{problem}. Using the cached list instead (full download {mjd_now - full_mjd:.1f} days ago), '
+                  f'plus the last {TNS_RECENT_DAYS:g} days. The full download is tried again next run')
+    else:
+        print(f'Using the cached TNS list (full download {mjd_now - full_mjd:.1f} days ago), '
+              f'plus the last {TNS_RECENT_DAYS:g} days')
+    try:
+        recent = download_tns(TNS_RECENT_DAYS)
+    except TNSRefused as problem:
+        sys.exit(f'{problem}. Nothing written, the previous list stays active.')
+    # The recent rows go first, so that their name prefix and classification win
+    table = pd.concat([recent, cached], ignore_index=True).drop_duplicates('name', keep='first')
+    table = table.reset_index(drop=True)
+    save_tns_cache(table, mjd_now)
+    print(f'  {len(table)} objects with the cached list')
     return table
 
 
@@ -816,23 +935,133 @@ def fetch_ztf(task):
             return name, ztf_name, 'ok', table.sort_values('MJD', kind='stable').reset_index(drop=True)
         except Exception as problem:
             error = f'{type(problem).__name__}: {problem}'
-            time.sleep(2 * (attempt + 1))
+            if attempt < ALERCE_RETRIES:
+                time.sleep(ALERCE_RETRY_WAIT * (attempt + 1))
     return name, None, 'error', error[:200]
 
 
-def fetch_all_ztf(transients):
-    tasks = list(zip(transients['name'], transients['ra'], transients['dec']))
-    print(f'Querying ALeRCE for {len(tasks)} transients with {ALERCE_THREADS} threads ...')
+def load_alerce_cache():
+    """name: dict(ztf_name, status, lightcurve, queried_mjd) from earlier runs."""
+    path = CACHE / 'alerce.pkl'
+    if path.exists():
+        try:
+            with open(path, 'rb') as file:
+                return pickle.load(file)
+        except Exception as problem:
+            print(f'The ALeRCE cache could not be read ({problem}), so it starts again from nothing')
+    return {}
+
+
+def save_alerce_cache(cache, names):
+    """Keep the answers for the transients still in the discovery window."""
+    CACHE.mkdir(parents=True, exist_ok=True)
+    keep = {name: cache[name] for name in names if name in cache}
+    temporary = CACHE / 'alerce.pkl.tmp'
+    with open(temporary, 'wb') as file:
+        pickle.dump(keep, file, protocol=pickle.HIGHEST_PROTOCOL)
+    temporary.replace(CACHE / 'alerce.pkl')
+
+
+def last_detection(lightcurve):
+    if lightcurve is None or not isinstance(lightcurve, pd.DataFrame) or len(lightcurve) == 0:
+        return np.nan
+    rows = lightcurve[~lightcurve['UL'].astype(bool)]
+    return rows['MJD'].max() if len(rows) else np.nan
+
+
+def query_priority(entry, discovery_mjd, mjd_now):
+    """None if the cached answer is still good, else the order in which to ask
+    ALeRCE again, lowest first (see OK_ACTIVE_DAYS and the settings below it)."""
+    if entry is None:
+        return 0
+    if entry['status'] == 'error':
+        return 1
+    age = mjd_now - entry['queried_mjd']
+    if entry['status'] == 'ok':
+        if mjd_now - last_detection(entry['lightcurve']) <= OK_ACTIVE_DAYS or age >= OK_REFRESH_DAYS:
+            return 2
+        return None
+    if mjd_now - discovery_mjd <= NO_ZTF_RECHECK_DAYS and age >= NO_ZTF_REFRESH_DAYS:
+        return 3
+    return None
+
+
+def fetch_all_ztf(transients, mjd_now, prune=True):
+    """The ZTF answer for every transient, from ALeRCE or from the cache.
+
+    Returns ({name: (ztf_name, status, light curve)}, number failed). status
+    is 'ok', 'no_ztf', 'error' (failed, nothing cached), or 'pending' (never
+    asked, the time budget ran out first)."""
+    cache = load_alerce_cache()
+    queue = []
+    for index, transient in transients.iterrows():
+        priority = query_priority(cache.get(transient['name']), transient['discovery_mjd'], mjd_now)
+        if priority is not None:
+            queue.append((priority, index))
+    # A stable sort, so within a priority the newest discovery goes first
+    queue.sort(key=lambda item: item[0])
+    tasks = [(transients.at[index, 'name'], transients.at[index, 'ra'], transients.at[index, 'dec'])
+             for _, index in queue]
+    kinds = {0: 'new', 1: 'failed last time', 2: 'with a light curve', 3: 'no ZTF object yet'}
+    counts = {kinds[key]: value for key, value in pd.Series([p for p, _ in queue], dtype=int)
+              .value_counts().sort_index().items()}
+    print(f'{len(transients) - len(tasks)} of {len(transients)} transients answered from the cache. '
+          f'Asking ALeRCE about {len(tasks)} {counts} with {ALERCE_THREADS} threads, '
+          f'for at most {ALERCE_TIME_BUDGET:g} minutes ...')
+
     started = time.time()
-    results = {}
+    budget = 60.0 * ALERCE_TIME_BUDGET
+    answers = {}
+    chunk = 50
     with ThreadPoolExecutor(ALERCE_THREADS) as pool:
-        for index, result in enumerate(pool.map(fetch_ztf, tasks), start=1):
-            results[result[0]] = result[1:]
-            if index % 500 == 0:
-                print(f'  {index} of {len(tasks)}, {time.time() - started:.0f} s')
-    statuses = pd.Series([value[1] for value in results.values()]).value_counts().to_dict()
-    print(f'  done in {time.time() - started:.0f} s: {statuses}')
-    return results
+        for start in range(0, len(tasks), chunk):
+            if time.time() - started > budget:
+                print(f'  time budget reached after {start} of {len(tasks)}')
+                break
+            for result in pool.map(fetch_ztf, tasks[start:start + chunk]):
+                answers[result[0]] = result[1:]
+            if (start + chunk) % 500 == 0:
+                print(f'  {start + chunk} of {len(tasks)}, {time.time() - started:.0f} s')
+    failed = [task for task in tasks if task[0] in answers and answers[task[0]][1] == 'error']
+    if failed and time.time() - started < budget:
+        print(f'  asking again, one at a time, about the {len(failed)} that failed')
+        for task in failed:
+            if time.time() - started > budget:
+                print('  time budget reached')
+                break
+            result = fetch_ztf(task)
+            answers[result[0]] = result[1:]
+    statuses = pd.Series([value[1] for value in answers.values()], dtype=object).value_counts().to_dict()
+    print(f'  asked about {len(answers)} in {time.time() - started:.0f} s: {statuses}')
+
+    results = {}
+    n_stale = n_failed = n_pending = 0
+    for name in transients['name']:
+        entry = cache.get(name)
+        cached_ok = entry is not None and entry['status'] != 'error'
+        if name in answers and answers[name][1] != 'error':
+            ztf_name, status, lightcurve = answers[name]
+            cache[name] = dict(ztf_name=ztf_name, status=status, lightcurve=lightcurve, queried_mjd=mjd_now)
+            results[name] = (ztf_name, status, lightcurve)
+        elif cached_ok:
+            # Not asked this run, or asked and failed: the last good answer
+            if name in answers:
+                n_stale += 1
+            results[name] = (entry['ztf_name'], entry['status'], entry['lightcurve'])
+        elif name in answers or entry is not None:
+            # Failed this run, or failed last run and was not reached
+            n_failed += 1
+            message = answers[name][2] if name in answers else 'failed last run, not asked again'
+            if entry is None or name in answers:
+                cache[name] = dict(ztf_name=None, status='error', lightcurve=None, queried_mjd=mjd_now)
+            results[name] = (None, 'error', message)
+        else:
+            n_pending += 1
+            results[name] = (None, 'pending', None)
+    save_alerce_cache(cache, transients['name'] if prune else list(cache))
+    print(f'  {n_failed} failed with nothing cached, {n_stale} failed and use their cached answer, '
+          f'{n_pending} not asked yet (the time budget ran out)\n')
+    return results, n_failed
 
 
 # ---------------------------------------------------------------------------
@@ -950,7 +1179,7 @@ def evaluate(transients, ztf, catalogs, ebv, mjd_now):
             metrics = lightcurve_metrics(lightcurve)
         if metrics is not None:
             row.update(metrics, source='ztf')
-        elif USE_TNS_FALLBACK and status != 'error' and np.isfinite(transient['discovery_mag']):
+        elif USE_TNS_FALLBACK and status not in ('error', 'pending') and np.isfinite(transient['discovery_mag']):
             # No ZTF light curve: the discovery magnitude stands in for the peak
             band = 'g' if transient['filter'] in G_LIKE_FILTERS else 'r'
             row.update({f'peak_{band}': transient['discovery_mag'] - EXTINCTION[f'ztf_{band}'] * ebv[index],
@@ -998,6 +1227,7 @@ def evaluate(transients, ztf, catalogs, ebv, mjd_now):
     reason[~covered.to_numpy()] = 'no catalog coverage'
     reason[~has_peak.to_numpy()] = 'no photometry'
     reason[(table['ztf_status'] == 'error').to_numpy()] = 'ALeRCE query failed'
+    reason[(table['ztf_status'] == 'pending').to_numpy()] = 'not asked ALeRCE yet (cache still filling)'
     table['reason'] = reason
 
     # Merit: the tier, minus a little so that no two are equal. Within a tier
@@ -1107,7 +1337,7 @@ def main():
     print(f'{SELECTOR} {CODE_TAG}, started {time_started.isoformat(timespec="seconds")}, MJD {mjd_now:.3f}')
     print(f'Writing to {folder}\n')
 
-    transients = select_recent(download_tns(), mjd_now)
+    transients = select_recent(tns_list(mjd_now), mjd_now)
     if MAX_OBJECTS:
         transients = transients.iloc[:MAX_OBJECTS].reset_index(drop=True)
     print(f'{len(transients)} transients discovered in the last {DISCOVERY_WINDOW_DAYS} days, Dec > {DEC_MIN:g}, '
@@ -1115,8 +1345,8 @@ def main():
     if len(transients) == 0:
         sys.exit('No transients to look at, which should never happen. Nothing written.')
 
-    ztf = fetch_all_ztf(transients)
-    failed = np.mean([value[1] == 'error' for value in ztf.values()])
+    ztf, n_failed = fetch_all_ztf(transients, mjd_now, prune=not MAX_OBJECTS)
+    failed = n_failed / len(transients)
     if failed > MAX_FAILED_FRACTION:
         sys.exit(f'{100 * failed:.0f}% of the ALeRCE queries failed. Nothing written, the previous list stays active.')
 
@@ -1126,7 +1356,7 @@ def main():
         try:
             # Only transients that can be selected: a ZTF light curve, or the
             # TNS discovery magnitude if USE_TNS_FALLBACK is True
-            usable = [ztf[name][1] == 'ok' or (USE_TNS_FALLBACK and ztf[name][1] != 'error')
+            usable = [ztf[name][1] == 'ok' or (USE_TNS_FALLBACK and ztf[name][1] not in ('error', 'pending'))
                       for name in transients['name']]
             catalogs = query_catalogs(transients[usable])
         except Exception:

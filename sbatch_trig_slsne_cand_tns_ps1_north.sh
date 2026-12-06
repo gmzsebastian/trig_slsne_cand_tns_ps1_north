@@ -4,7 +4,7 @@
 #SBATCH --account=sdss
 #SBATCH --partition=granite
 #SBATCH --qos=granite-freecycle
-#SBATCH --time=01:00:00
+#SBATCH --time=01:30:00
 #SBATCH --mem=4G
 #SBATCH --output=slurm_trig_slsne_cand_tns_ps1_north_%j.out
 
