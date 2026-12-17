@@ -19,7 +19,7 @@
 
 # Time of day (Utah time) at which the job submits itself again for the next day. Leave
 # empty to run once only (for example if it is started by cron or scrontab)
-RESUBMIT_AT="11:00"
+RESUBMIT_AT="10:00"
 
 cd "${SLURM_SUBMIT_DIR:-$(dirname "$0")}"
 
